@@ -10,13 +10,13 @@ model re-routing, and child-before-parent teardown.
 
 ```bash
 # From npm (versioned, loads in every session)
-pi install npm:pi-subagent-tree@0.1.0
+pi install npm:dsh-like_subagent@0.1.0
 
 # Or straight from git (tags/commits are pinned too)
-pi install git:github.com/Anyiran/pi-subagent-tree@v0.1.0
+pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.0
 
 # Or load for one invocation only (do not combine with the installed package)
-pi -e npm:pi-subagent-tree
+pi -e npm:dsh-like_subagent
 ```
 
 The package manifest is the `pi.extensions` entry in `package.json`, which points
@@ -26,7 +26,7 @@ at `./index.ts`. `pi install` records the declaration in
 Uninstall / rollback:
 
 ```bash
-pi remove npm:pi-subagent-tree
+pi remove npm:dsh-like_subagent
 # or restore the pre-install settings backup
 cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ```
@@ -34,8 +34,8 @@ cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ### Develop against the local checkout
 
 ```bash
-pi install /absolute/path/to/pi-subagent-tree   # settings points at this directory
-pi -e /absolute/path/to/pi-subagent-tree        # one invocation, no settings change
+pi install /absolute/path/to/dsh-like_subagent   # settings points at this directory
+pi -e /absolute/path/to/dsh-like_subagent        # one invocation, no settings change
 ```
 
 Local packages are loaded in place without copying, so edits apply on the next

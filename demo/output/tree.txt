@@ -1,4 +1,4 @@
 Subagent tree (3/4 resident):
 - outer [inactive | spawn]
-  - outer/inner [inactive | spawn | ping]
+  - outer/inner [inactive | spawn]
 - auditor [inactive | spawn]

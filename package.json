@@ -1,5 +1,5 @@
 {
-  "name": "pi-subagent-tree",
+  "name": "dsh-like_subagent",
   "version": "0.1.0",
   "description": "DSH-style subagent tree for pi: providers, activations, durable catalog, names, messaging and a live TUI widget",
   "keywords": [
@@ -13,11 +13,11 @@
   "author": "Anyiran",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Anyiran/pi-subagent-tree.git"
+    "url": "git+https://github.com/Anyiran/dsh-like_subagent.git"
   },
-  "homepage": "https://github.com/Anyiran/pi-subagent-tree#readme",
+  "homepage": "https://github.com/Anyiran/dsh-like_subagent#readme",
   "bugs": {
-    "url": "https://github.com/Anyiran/pi-subagent-tree/issues"
+    "url": "https://github.com/Anyiran/dsh-like_subagent/issues"
   },
   "engines": {
     "node": ">=20"

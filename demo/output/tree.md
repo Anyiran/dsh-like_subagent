@@ -1,10 +1,10 @@
 # Demo — Concurrent children, nesting, list and wait
 
-- Package: `pi-subagent-tree` `0.1.0`
+- Package: `dsh-like_subagent` `0.1.0`
 - Harness: `pi 1.10.0` on win32
 - Model: `deepseek/deepseek-flash (default)`
-- Recorded: 2026-12-13 21:19:01
-- Wall time: 8.0s
+- Recorded: 2026-12-13 22:02:16
+- Wall time: 11.3s
 
 Filtered event stream: [`tree.events.jsonl`](tree.events.jsonl) (streaming deltas and the system prompt are omitted; paths are redacted).
 Regenerate with `python demo/run_demo.py`.
@@ -80,10 +80,13 @@ Subagent tree (2/4 resident):
 Result:
 
 ```text
-✓ outer - completed, 2.0s
+✓ outer - completed, 3.2s
+All 1 subagent(s) completed.
+
+✓ outer/inner - completed, 891ms
 PING
 
-✓ auditor - completed, 4.2s
+✓ auditor - completed, 5.3s
 AUDIT-OK
 ```
 
@@ -98,12 +101,12 @@ Result:
 ```text
 Subagent tree (3/4 resident):
 - outer [inactive | spawn]
-  - outer/inner [inactive | spawn | ping]
+  - outer/inner [inactive | spawn]
 - auditor [inactive | spawn]
 ```
 
 ## Lead's final reply
 
 ```text
-Acknowledged — `auditor` returned AUDIT-OK. All subagents in the tree are now inactive.
+Noted — that's the final `auditor` result (AUDIT-OK), arriving after the wait already captured it. All steps are complete; the demo tree shows `outer` → `outer/inner` and `auditor`, all inactive.
 ```

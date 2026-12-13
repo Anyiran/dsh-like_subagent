@@ -10,13 +10,13 @@
 
 ```bash
 # 从 npm 安装（锁定版本，对所有会话生效）
-pi install npm:pi-subagent-tree@0.1.0
+pi install npm:dsh-like_subagent@0.1.0
 
 # 或直接从 git 安装（tag/commit 同样是锁定版本）
-pi install git:github.com/Anyiran/pi-subagent-tree@v0.1.0
+pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.0
 
 # 只在本次调用中加载（不要与已安装的包同时使用）
-pi -e npm:pi-subagent-tree
+pi -e npm:dsh-like_subagent
 ```
 
 包清单是 `package.json` 里的 `pi.extensions`，指向 `./index.ts`。`pi install`
@@ -25,7 +25,7 @@ pi -e npm:pi-subagent-tree
 卸载 / 回滚：
 
 ```bash
-pi remove npm:pi-subagent-tree
+pi remove npm:dsh-like_subagent
 # 或恢复安装前的设置备份
 cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ```
@@ -33,8 +33,8 @@ cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ### 基于本地源码开发
 
 ```bash
-pi install /absolute/path/to/pi-subagent-tree   # settings 指向该目录
-pi -e /absolute/path/to/pi-subagent-tree        # 单次调用，不修改 settings
+pi install /absolute/path/to/dsh-like_subagent   # settings 指向该目录
+pi -e /absolute/path/to/dsh-like_subagent        # 单次调用，不修改 settings
 ```
 
 本地包原地加载、不复制，修改后在下一次启动或 `/reload` 时生效。不要同时声明本地

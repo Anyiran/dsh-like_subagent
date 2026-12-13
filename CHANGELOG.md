@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `pi-subagent-tree` are documented here. Headings follow
+All notable changes to `dsh-like_subagent` are documented here. Headings follow
 pi's changelog format so package updates surface under "Extension Updates".
 
 ## [0.1.0] - 2026-12-13

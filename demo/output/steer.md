@@ -1,10 +1,10 @@
 # Demo — Steering a running child
 
-- Package: `pi-subagent-tree` `0.1.0`
+- Package: `dsh-like_subagent` `0.1.0`
 - Harness: `pi 1.10.0` on win32
 - Model: `deepseek/deepseek-flash (default)`
-- Recorded: 2026-12-13 21:19:14
-- Wall time: 12.8s
+- Recorded: 2026-12-13 22:02:31
+- Wall time: 14.9s
 
 Filtered event stream: [`steer.events.jsonl`](steer.events.jsonl) (streaming deltas and the system prompt are omitted; paths are redacted).
 Regenerate with `python demo/run_demo.py`.
@@ -50,7 +50,7 @@ Started 1 subagent(s); results arrive as notices.
 ```json
 {
   "command": "sleep 2",
-  "timeout": 30
+  "timeout": null
 }
 ```
 
@@ -89,12 +89,12 @@ Steered worker; the message is delivered after the current turn's tool calls.
 Result:
 
 ```text
-✓ worker - completed, 9.7s
+✓ worker - completed, 10.8s
 NEW
 ```
 
 ## Lead's final reply
 
 ```text
-Acknowledged — `worker` finished and reported `NEW`, confirming the steered message replaced its pending `OLD` reply. No further action needed.
+Acknowledged — `worker` is complete and its final reply was `NEW`. That matches the Step 4 result already reported; nothing further to run.
 ```

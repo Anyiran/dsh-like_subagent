@@ -186,7 +186,7 @@ def render_transcript(events: list[dict], meta: dict) -> str:
     lines = [
         f"# Demo — {meta['title']}",
         "",
-        f"- Package: `pi-subagent-tree` `{meta['version']}`",
+        f"- Package: `{meta['package']}` `{meta['version']}`",
         f"- Harness: `pi {meta['pi_version']}` on {meta['platform']}",
         f"- Model: `{meta['model']}`",
         f"- Recorded: {meta['date']}",
@@ -289,6 +289,7 @@ def run_scenario(name: str, spec: dict, model: str | None, timeout: int) -> int:
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     meta = {
         "name": name,
+        "package": package["name"],
         "title": spec["title"],
         "version": package["version"],
         "pi_version": pi_version,
@@ -350,7 +351,7 @@ def run_tui() -> int:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Record the pi-subagent-tree demo artifacts.")
+    parser = argparse.ArgumentParser(description="Record the dsh-like_subagent demo artifacts.")
     parser.add_argument("--tui", action="store_true", help="record the live TUI widget screen (Windows ConPTY)")
     parser.add_argument("--model", help="model override, e.g. deepseek/deepseek-v4-pro")
     parser.add_argument("--only", choices=sorted(SCENARIOS), action="append", help="record only these scenarios")

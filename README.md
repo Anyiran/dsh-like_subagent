@@ -92,7 +92,7 @@ nested delegation shares one runtime and one tree.
 
 | Tool | Purpose |
 |---|---|
-| `subagent_run` | Delegate 1-8 tasks. `provider: spawn` (fresh context) or `fork` (parent transcript). `wait: false` reports results as notices. |
+| `subagent_run` | Delegate 1-8 tasks. `provider: spawn` (fresh context) or `fork` (parent transcript). `wait: false` reports results as notices; add `notify: "silent"` to keep them for `subagent_wait` only. |
 | `subagent_wait` | Join running members (or named targets) and read their results. |
 | `subagent_list` | Inspect the tree: name/path, depth, status, provider, model. |
 | `subagent_message` | Steer a running child, start a turn for an idle one, or cold-resume a closed one. |
@@ -121,6 +121,37 @@ Elapsed time and activity refresh twice a second.
 
 Widgets are component factories, so this is TUI-only; RPC mode accepts string
 widgets only and should use `/agents` (documented gap).
+
+## Supervisor pattern
+
+A subagent can review its siblings but cannot control them, so pick the shape
+that matches the job.
+
+**Peer review (read-only).** Start the workers and a reviewer together. The
+reviewer joins their results, verifies them against the source, and reports a
+verdict; the lead decides what to do next.
+
+```text
+lead -> worker-a, worker-b, reviewer
+reviewer: subagent_list -> subagent_wait(["worker-a","worker-b"]) -> verify
+reviewer: "SUPERVISOR VERDICT: PASS|FAIL"
+```
+
+A member may read and message any other member of its tree (except `lead`), but
+`subagent_interrupt`, `subagent_close` and `subagent_select_model` are limited
+to the user, the root, and the target's creation ancestors. A sibling reviewer
+therefore reports; it never enforces.
+
+**Ancestor supervisor (closes the loop).** Start a single supervisor and let it
+spawn the workers itself. As their creation ancestor it can wait, interrupt,
+retry and close them, and the lead only deals with the supervisor.
+
+Caveats:
+
+- A `spawn` reviewer sees sibling outputs, not the tasks that produced them.
+  Put the acceptance criteria in its task, or let the supervisor write the tasks.
+- A reviewer occupies a resident slot (`PI_SUBAGENT_LIMIT`, default 4).
+- `subagent_wait` blocks per target; pass `timeoutMs` so a reviewer cannot hang.
 
 ## Contract mapping
 
@@ -202,8 +233,8 @@ python tests/run_tests.py 00 04 05  # subset
 
 - `tests/core/selfcheck.ts` — deterministic core checks (no model calls):
   provider descriptors, fork seed trimming, capability rejection, name
-  rules/resolution, catalog persistence, external input rejection, tree
-  authority, disposal, provider removal.
+  rules/resolution, catalog persistence, external input rejection, tree and
+  control authority (siblings cannot control each other), disposal, provider removal.
 - `tests/run_tests.py` — scripted `pi` runs asserting on tool results and the
   event stream: spawn, fork, nesting, capacity + close, steering, interrupt +
   resume, depth limit, name validation, parent delivery, cold resume,
@@ -220,7 +251,7 @@ buffer (text + colors) so `python demo/run_demo.py --tui` can render
 `demo/output/widget.png`.
 
 See [tests/README.md](tests/README.md) for the scenario matrix. Latest runs:
-**14/14 scenarios passed**, core self-check **17/17** assertions, and the
+**14/14 scenarios passed**, core self-check **18/18** assertions, and the
 real-terminal widget test **PASS**.
 
 ## Development

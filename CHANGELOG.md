@@ -26,6 +26,11 @@ Initial public release.
 - Recorded demos in `demo/`: a tree/steer transcript with its filtered event
   stream, plus a real TUI screenshot of the live widget (`demo/output/widget.png`).
 - Chinese documentation: `README.zh-CN.md`.
+- `subagent_run` accepts `notify: "silent"` with `wait: false`, so a caller can
+  suppress the settled notice and collect results with `subagent_wait` only.
+- Documented the supervisor pattern (peer reviewer vs ancestor supervisor) and
+  covered the authority boundary with a deterministic self-check: siblings can
+  read each other's results but cannot interrupt, close or re-route each other.
 
 ### Fixed
 

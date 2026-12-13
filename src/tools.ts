@@ -121,6 +121,12 @@ const runSchema = Type.Object({
 				"Default true: block until every child settles and return its result. false returns immediately and reports completions as notices.",
 		}),
 	),
+	notify: Type.Optional(
+		StringEnum(["parent", "silent"] as const, {
+			description:
+				"With wait:false, `parent` (default) sends a subagent-settled notice to this conversation; `silent` keeps the result for subagent_wait only. Ignored when wait is true.",
+		}),
+	),
 	maxDepth: Type.Optional(
 		Type.Number({ description: "Absolute delegation-depth cap for the children (requires provider support)." }),
 	),
@@ -256,8 +262,10 @@ export function registerSubagentTools(pi: ExtensionAPI, runtime: SubagentRuntime
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
 			runtime.observeContext(callerId(ctx), ctx);
 			const wait = params.wait ?? true;
-			// Without waiting, the only way to report a result is parent delivery.
-			const delivery: "parent" | "caller" = wait ? "caller" : "parent";
+			// With wait:false the caller gets no result in hand, so a notice is the only
+			// report unless the caller opts out and collects it with subagent_wait.
+			const notify = params.notify ?? "parent";
+			const delivery: "parent" | "caller" = wait || notify === "silent" ? "caller" : "parent";
 			const details: RunDetails = { tasks: [], waited: wait };
 			details.tasks = params.tasks.map((task, index) => ({
 				name: task.name ?? task.label ?? `task ${index + 1}`,
@@ -291,7 +299,12 @@ export function registerSubagentTools(pi: ExtensionAPI, runtime: SubagentRuntime
 			);
 
 			if (!wait) {
-				const lines = [`Started ${started.filter((entry) => entry.activation).length} subagent(s); results arrive as notices.`];
+				const startedCount = started.filter((entry) => entry.activation).length;
+				const lines = [
+					notify === "silent"
+						? `Started ${startedCount} subagent(s); results are available via subagent_wait.`
+						: `Started ${startedCount} subagent(s); results arrive as notices.`,
+				];
 				for (let index = 0; index < params.tasks.length; index += 1) {
 					const entry = started[index];
 					const detail = details.tasks[index];

@@ -86,7 +86,7 @@ python demo/run_demo.py --tui   # 状态栏截图（需要 pip install pywinpty 
 
 | 工具 | 用途 |
 |---|---|
-| `subagent_run` | 委派 1-8 个任务。`provider: spawn`（全新上下文）或 `fork`（继承父会话记录）。`wait: false` 时结果以通知形式返回。 |
+| `subagent_run` | 委派 1-8 个任务。`provider: spawn`（全新上下文）或 `fork`（继承父会话记录）。`wait: false` 时结果以通知形式返回；加 `notify: "silent"` 则只留给 `subagent_wait` 读取。 |
 | `subagent_wait` | 等待运行中的成员（或指定目标）并读取结果。 |
 | `subagent_list` | 查看树结构：名字/路径、深度、状态、提供者、模型。 |
 | `subagent_message` | 转向运行中的子代理；对空闲成员开启新一轮；对已关闭成员冷恢复。 |
@@ -113,6 +113,34 @@ python demo/run_demo.py --tui   # 状态栏截图（需要 pip install pywinpty 
 
 状态栏是组件工厂，因此仅限 TUI；RPC 模式只接受字符串组件，请使用 `/agents`
 （已记录的差异）。
+
+## 监督者模式
+
+子代理可以审查兄弟子代理，但不能直接控制它们，因此按需求选择形态。
+
+**平级审查（只读）。** 同时启动若干 worker 和一个 reviewer。reviewer 汇总它们
+的结果、独立核对事实，然后给出结论；后续处置由最上一级决定。
+
+```text
+lead -> worker-a, worker-b, reviewer
+reviewer: subagent_list -> subagent_wait(["worker-a","worker-b"]) -> 复核
+reviewer: "SUPERVISOR VERDICT: PASS|FAIL"
+```
+
+成员可以读取和消息同树的任意其他成员（`lead` 除外），但
+`subagent_interrupt`、`subagent_close`、`subagent_select_model` 只允许用户、
+root 或目标的创建祖先执行。因此兄弟 reviewer 只能报告，不能强制执行。
+
+**祖先型监督（闭环）。** 只启动一个 supervisor，让它自己 spawn 若干 worker。
+作为创建祖先，它可以等待、中断、重试和关闭这些 worker，而 lead 只需面对
+supervisor 一个入口。
+
+注意：
+
+- `spawn` 的 reviewer 只能看到兄弟的输出，看不到产生这些输出的任务提示。请把
+  验收标准写进它的任务，或让 supervisor 自己撰写任务。
+- reviewer 会占用一个驻留名额（`PI_SUBAGENT_LIMIT`，默认 4）。
+- `subagent_wait` 会逐个阻塞等待；给 reviewer 设置 `timeoutMs` 以免挂住。
 
 ## 约定映射
 
@@ -190,8 +218,8 @@ python tests/run_tests.py 00 04 05  # 只跑子集
 ```
 
 - `tests/core/selfcheck.ts` —— 确定性的核心检查（不调用模型）：提供者描述符、
-  fork 种子裁剪、能力校验拒绝、名字规则/解析、目录持久化、外部输入拒绝、树权限、
-  销毁、提供者移除。
+  fork 种子裁剪、能力校验拒绝、名字规则/解析、目录持久化、外部输入拒绝、树权限与
+  控制权限（兄弟不能互相控制）、销毁、提供者移除。
 - `tests/run_tests.py` —— 脚本化 `pi` 运行，断言工具结果和事件流：spawn、fork、
   嵌套、容量 + close、转向、中断 + 恢复、深度限制、名字校验、父级投递、冷恢复、
   模型改派、`lead` 保护、预设。
@@ -206,7 +234,7 @@ TUI 测试使用隔离的 `PI_CODING_AGENT_DIR`，并断言真实的 `~/.pi/agen
 `python demo/run_demo.py --tui` 渲染 `demo/output/widget.png`。
 
 场景矩阵见 [tests/README.md](tests/README.md)。最近一次运行：**14/14 场景通过**、
-核心自检 **17/17** 断言、真实终端状态栏测试 **PASS**。
+核心自检 **18/18** 断言、真实终端状态栏测试 **PASS**。
 
 ## 开发
 

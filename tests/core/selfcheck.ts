@@ -212,6 +212,20 @@ export default function selfcheck(pi: ExtensionAPI): void {
 			await runtime.interrupt("does-not-exist", { kind: "user" });
 		});
 
+		await check("control authority: siblings cannot control each other, the root can", async () => {
+			const first = await runtime.startActivation(rootId, { provider: "fake", prompt: "noop", delivery: "caller" });
+			const second = await runtime.startActivation(rootId, { provider: "fake", prompt: "noop", delivery: "caller" });
+			await first.result;
+			await second.result;
+			const read = await runtime.waitMember(second.childId);
+			assert(read.output === "FAKE", "a sibling must be able to read another branch's settled result");
+			await expectError("UNAUTHORIZED", () =>
+				runtime.interrupt(second.childId, { kind: "ancestor", sessionId: first.childId }),
+			);
+			await runtime.interrupt(second.childId, { kind: "ancestor", sessionId: rootId });
+			await runtime.interrupt(second.childId, { kind: "user" });
+		});
+
 		await check("descendants list includes cataloged members with paths", async () => {
 			const rows = await runtime.listDescendants(rootId, { includeInactive: true });
 			const row = rows.find((candidate) => candidate.sessionId === fakeChildId);

@@ -1,0 +1,4 @@
+Subagent tree (3/4 resident):
+- outer [inactive | spawn]
+  - outer/inner [inactive | spawn | ping]
+- auditor [inactive | spawn]

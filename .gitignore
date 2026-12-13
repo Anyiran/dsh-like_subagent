@@ -1,0 +1,8 @@
+node_modules/
+.pi/
+tests/work/
+tests/results/
+__pycache__/
+*.tgz
+dist/
+.DS_Store

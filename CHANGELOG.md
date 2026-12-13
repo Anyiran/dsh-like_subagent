@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to `pi-subagent-tree` are documented here. Headings follow
+pi's changelog format so package updates surface under "Extension Updates".
+
+## [0.1.0] - 2026-12-13
+
+Initial public release.
+
+- Subagent tree runtime following the DSH subagent contract: provider registry,
+  managed activations, durable parent-owned catalog, and child-before-parent
+  teardown.
+- Tools: `subagent_run`, `subagent_wait`, `subagent_list`, `subagent_message`,
+  `subagent_interrupt`, `subagent_close`, `subagent_select_model`.
+- `spawn` (fresh context) and `fork` (parent transcript) providers, plus an
+  external-provider seam for out-of-process backends.
+- Model-facing names rooted at `lead`, slash-path descendants, and a durable
+  catalog that survives restarts (cold resume).
+- Same-tree messaging/steering, per-agent and whole-tree interruption, and live
+  model re-routing.
+- Agent presets from `~/.pi/agent/agents/*.md` and optional project scope.
+- TUI status widget under the editor while children are running; `/agents`
+  prints the tree, capacity, providers and presets.
+- Configuration via `PI_SUBAGENT_LIMIT`, `PI_SUBAGENT_MAX_DEPTH` and
+  `PI_SUBAGENT_AGENT_SCOPE`.
+- Recorded demos in `demo/`: a tree/steer transcript with its filtered event
+  stream, plus a real TUI screenshot of the live widget (`demo/output/widget.png`).
+- Chinese documentation: `README.zh-CN.md`.
+
+### Fixed
+
+- `fork` seeds are trimmed to the parent's last completed turn, so a dangling
+  tool call is no longer inherited and replayed by the child.
+- `subagent_wait`'s `timeoutMs` deadline keeps the process alive, so a timeout
+  rejects instead of the wait ending silently.

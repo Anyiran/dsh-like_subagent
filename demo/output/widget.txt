@@ -1,0 +1,11 @@
+ Use subagent_run exactly once with one task named slowpoke whose task is exactly: Use the bash tool to run sleep 6, then reply with exactly DONE.
+ Set wait to true, then reply with exactly FINISHED.
+ I'll do that now.
+ subagent_run wait=true tasks=[{"name":"slowpoke","task":"Use the bash tool to run sleep 6, then reply with exa...
+ Starting 1 subagent(s)…
+── ⠸ Working ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ subagents · 1 running
+  ● slowpoke · spawn · 0:02 bash sleep 6
+~\Desktop\dsh-like_subagent
+↑249 ↓89 R3.1k CH92.5% $0.000 0.3%/1.0M (auto)                                                                                    deepseek-flash • low

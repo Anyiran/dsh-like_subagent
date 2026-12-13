@@ -3,6 +3,16 @@
 All notable changes to `dsh-like_subagent` are documented here. Headings follow
 pi's changelog format so package updates surface under "Extension Updates".
 
+## [0.1.1] - 2026-12-13
+
+Documentation-only release: GitHub is the primary install path.
+
+- Install and uninstall now use
+  `pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.1`; no npm package is
+  published for this repository.
+- Release steps tag and push GitHub instead of calling `npm publish`.
+- No runtime or tool behavior changed since 0.1.0.
+
 ## [0.1.0] - 2026-12-13
 
 Initial public release.

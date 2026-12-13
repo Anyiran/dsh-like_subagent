@@ -8,24 +8,24 @@
 持有的**持久目录（catalog）**、以 `lead` 为根的模型可见**名字**、同树消息/转向、
 中断、模型改派，以及“先子后父”的销毁顺序。
 
-```bash
-# 从 npm 安装（锁定版本，对所有会话生效）
-pi install npm:dsh-like_subagent@0.1.0
+以 GitHub 为主要安装来源；tag 用于锁定精确版本。
 
-# 或直接从 git 安装（tag/commit 同样是锁定版本）
-pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.0
+```bash
+# 安装（对所有会话生效）
+pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.1
 
 # 只在本次调用中加载（不要与已安装的包同时使用）
-pi -e npm:dsh-like_subagent
+pi -e git:github.com/Anyiran/dsh-like_subagent@v0.1.1
 ```
 
 包清单是 `package.json` 里的 `pi.extensions`，指向 `./index.ts`。`pi install`
-会把声明记录到 `~/.pi/agent/settings.json` 的 `packages` 字段中。
+会把声明记录到 `~/.pi/agent/settings.json` 的 `packages` 字段中。本仓库没有发布
+到 npm，请使用 git 源或本地源码目录。
 
 卸载 / 回滚：
 
 ```bash
-pi remove npm:dsh-like_subagent
+pi remove git:github.com/Anyiran/dsh-like_subagent@v0.1.1
 # 或恢复安装前的设置备份
 cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ```
@@ -254,8 +254,11 @@ npm run typecheck
 npm run typecheck
 python tests/run_tests.py    # 14 个场景，使用真实模型
 npm pack --dry-run           # 确认 tarball 只包含运行所需文件
-npm publish                  # 在 CI 中发布时加 --provenance
+git tag -a vX.Y.Z -m "dsh-like_subagent X.Y.Z" && git push origin vX.Y.Z
 ```
+
+安装单元是 GitHub Release。npm 发布是可选步骤，本仓库未配置；如果以后启用，
+在类型检查通过后执行 `npm publish`，在 CI 中可加 `--provenance`。
 
 `package.json` 的 `files` 会把测试、`tsconfig.json` 和本地产物排除在 tarball 之外，
 `demo/` 与演示产物则会包含在内。在同一次提交中升级 `version` 并向

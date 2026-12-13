@@ -8,25 +8,25 @@ a provider registry, managed **activations**, a durable parent-owned **catalog**
 model-facing **names** rooted at `lead`, same-tree messaging, interruption,
 model re-routing, and child-before-parent teardown.
 
+GitHub is the primary install source; tags pin an exact revision.
+
 ```bash
-# From npm (versioned, loads in every session)
-pi install npm:dsh-like_subagent@0.1.0
+# Install for every session
+pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.1
 
-# Or straight from git (tags/commits are pinned too)
-pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.0
-
-# Or load for one invocation only (do not combine with the installed package)
-pi -e npm:dsh-like_subagent
+# Load for one invocation only (do not combine with the installed package)
+pi -e git:github.com/Anyiran/dsh-like_subagent@v0.1.1
 ```
 
 The package manifest is the `pi.extensions` entry in `package.json`, which points
 at `./index.ts`. `pi install` records the declaration in
-`~/.pi/agent/settings.json` under `packages`.
+`~/.pi/agent/settings.json` under `packages`. No npm release is published; use
+the git source or a local checkout.
 
 Uninstall / rollback:
 
 ```bash
-pi remove npm:dsh-like_subagent
+pi remove git:github.com/Anyiran/dsh-like_subagent@v0.1.1
 # or restore the pre-install settings backup
 cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ```
@@ -274,8 +274,12 @@ resolution and contains no machine-specific paths.
 npm run typecheck
 python tests/run_tests.py    # 14 scenarios, live model
 npm pack --dry-run           # confirm the tarball contains only runtime files
-npm publish                  # add --provenance when publishing from CI
+git tag -a vX.Y.Z -m "dsh-like_subagent X.Y.Z" && git push origin vX.Y.Z
 ```
+
+A GitHub release is the install unit. Publishing to npm is optional and not
+configured for this repository; if you add it later, run `npm publish` after the
+typecheck and mention `--provenance` when publishing from CI.
 
 `files` in `package.json` keeps tests, `tsconfig.json` and local artifacts out
 of the tarball; `demo/` (scripts, transcripts and the widget screenshot) is

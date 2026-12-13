@@ -28,5 +28,6 @@ conversation, including the instruction that created it, and often replays that
 delegation instead of answering, which makes the recording noisy. Fork is
 covered deterministically by `python tests/run_tests.py 02`.
 
-`run_demo.py` also records `pi --version`, the model and the wall time into each
-transcript so a reader can tell which harness produced it.
+`run_demo.py` also records the package version, `pi --version`, the model and the
+wall time into each transcript, so a reader can tell which harness produced it.
+The committed recordings were captured at `0.1.0` and keep that header.

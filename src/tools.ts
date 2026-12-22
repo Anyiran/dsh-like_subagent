@@ -86,7 +86,7 @@ const taskSchema = Type.Object({
 	provider: Type.Optional(
 		StringEnum(["spawn", "fork"] as const, {
 			description:
-				"`spawn` (default) starts with a fresh context holding only this task; `fork` seeds the child with this conversation.",
+				"`spawn` (default) starts with a fresh context holding only this task; `fork` seeds the child with this conversation through its last completed turn (not the current unfinished turn).",
 		}),
 	),
 	name: Type.Optional(
@@ -115,17 +115,17 @@ const runSchema = Type.Object({
 		maxItems: 8,
 		description: "One or more delegations. All tasks start together.",
 	}),
-	wait: Type.Optional(
-		Type.Boolean({
-			description:
-				"Default true: block until every child settles and return its result. false returns immediately and reports completions as notices.",
-		}),
-	),
+		wait: Type.Optional(
+			Type.Boolean({
+				description:
+					"Default false: return as soon as the children start, keep working, and receive each settlement as a notice. Set true only when you need the results in this same turn.",
+			}),
+		),
 	notify: Type.Optional(
-		StringEnum(["parent", "silent"] as const, {
-			description:
-				"With wait:false, `parent` (default) sends a subagent-settled notice to this conversation; `silent` keeps the result for subagent_wait only. Ignored when wait is true.",
-		}),
+			StringEnum(["parent", "silent"] as const, {
+				description:
+					"With wait:false, `parent` (default) sends a subagent-settled notice that wakes this conversation. `silent` suppresses it and is only for calls whose results you will collect with subagent_wait. Ignored when wait is true.",
+			}),
 	),
 	maxDepth: Type.Optional(
 		Type.Number({ description: "Absolute delegation-depth cap for the children (requires provider support)." }),
@@ -250,18 +250,17 @@ export function registerSubagentTools(pi: ExtensionAPI, runtime: SubagentRuntime
 		name: "subagent_run",
 		label: "Run Subagent",
 		description:
-			"Delegate one or more tasks to child agents. Each child runs in its own session with its own context window; `spawn` children see only the task, `fork` children see this conversation. By default the call waits for every child and returns its output and stop reason.",
-		promptSnippet: "Delegate self-contained tasks to child agents and collect their results",
+			"Delegate one or more tasks to child agents. Each child runs in its own session with its own context window; `spawn` children see only the task, `fork` children also see this conversation's completed turns. Use this proactively for non-trivial, independent, context-heavy, or review work. By default it returns as soon as the children start; continue useful work and let their completion notices wake you. Pass wait:true only when you need their results in this same turn.",
+		promptSnippet: "Proactively delegate parallel, context-heavy, or review work to child agents",
 		promptGuidelines: [
-			"Use subagent_run for work that benefits from an isolated context window, such as broad codebase recon, an independent review, or a long self-contained implementation task.",
-			"Write each subagent_run task as a complete brief: the child does not see this conversation unless provider is `fork`.",
-			"Spawn several subagent_run tasks together when they are independent; use subagent_run with wait: false only when you want to keep working while children run.",
+			"Use subagent_run proactively for non-trivial work and follow the <delegation> system-prompt section: start independent delegations together, continue useful work, and end your turn when only their results remain.",
+			"Write each subagent_run task as a complete brief: the child does not see this conversation unless provider is `fork`, which adds completed turns but not the current unfinished turn.",
 			"Use subagent_message to steer a running child or hand follow-up work to an idle one, and subagent_list to inspect the tree before addressing a child by name.",
 		],
 		parameters: runSchema,
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
 			runtime.observeContext(callerId(ctx), ctx);
-			const wait = params.wait ?? true;
+			const wait = params.wait ?? false;
 			// With wait:false the caller gets no result in hand, so a notice is the only
 			// report unless the caller opts out and collects it with subagent_wait.
 			const notify = params.notify ?? "parent";
@@ -302,8 +301,8 @@ export function registerSubagentTools(pi: ExtensionAPI, runtime: SubagentRuntime
 				const startedCount = started.filter((entry) => entry.activation).length;
 				const lines = [
 					notify === "silent"
-						? `Started ${startedCount} subagent(s); results are available via subagent_wait.`
-						: `Started ${startedCount} subagent(s); results arrive as notices.`,
+						? `Started ${startedCount} subagent(s); collect their results with subagent_wait.`
+						: `Started ${startedCount} subagent(s); continue useful work while they run, or end your turn if only their results remain. Completion notices will wake you.`,
 				];
 				for (let index = 0; index < params.tasks.length; index += 1) {
 					const entry = started[index];
@@ -370,7 +369,9 @@ export function registerSubagentTools(pi: ExtensionAPI, runtime: SubagentRuntime
 		description:
 			"Wait for subagent work to settle and return the latest result of each selected member. With no targets, joins every running member of this tree.",
 		promptSnippet: "Wait for running subagents and read their results",
-		promptGuidelines: ["Use subagent_wait after subagent_run with wait: false to collect the results."],
+		promptGuidelines: [
+			"Use subagent_wait only to join a silent subagent_run or when you need its result in this same turn; on the default asynchronous path, follow <delegation> and end your turn when only waiting remains.",
+		],
 		parameters: waitSchema,
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
 			runtime.observeContext(callerId(ctx), ctx);
@@ -564,7 +565,15 @@ export function registerSubagentTools(pi: ExtensionAPI, runtime: SubagentRuntime
 				};
 			}
 			const descendants = (await runtime.listDescendants(targetId, { includeInactive: false })).length;
-			await runtime.disposeMember(targetId);
+			try {
+				await runtime.closeMember(targetId, { kind: "ancestor", sessionId: callerId(ctx) });
+			} catch (error) {
+				return {
+					content: [{ type: "text", text: toErrorMessage(error) }],
+					details: { ok: false, note: toErrorMessage(error) } satisfies SimpleDetails,
+					isError: true,
+				};
+			}
 			const detail: SimpleDetails = { ok: true, note: `released ${descendants + 1} member(s)` };
 			return {
 				content: [

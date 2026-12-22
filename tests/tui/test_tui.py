@@ -79,6 +79,11 @@ def prepare_agent_dir(installed: bool = False) -> Path:
         source = REAL_AGENT_DIR / name
         if source.exists():
             shutil.copy2(source, tmp / name)
+    # pi resolves fd/rg from beside the agent dir too. Without these helpers a new
+    # temp home stalls on "Downloading..." and the editor accepts the prompt late.
+    bin_dir = REAL_AGENT_DIR / "bin"
+    if bin_dir.is_dir():
+        shutil.copytree(bin_dir, tmp / "bin")
     if installed:
         # Load the package exactly as a normal session would: copy the real
         # settings (which contain the installed package path).
@@ -232,7 +237,10 @@ def main() -> int:
         # 1. Wait for the TUI to finish painting: editor frame + model in the footer.
         ready, screen = wait_for(
             terminal,
-            lambda s: "deepseek-flash" in s and "─" in s and "dsh-like_subagent" in s,
+            lambda s: "deepseek-flash" in s
+            and "─" in s
+            and "dsh-like_subagent" in s
+            and "Startup is still in progress" not in s,
             60,
         )
         observations["startup"] = screen

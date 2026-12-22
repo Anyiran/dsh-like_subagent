@@ -12,6 +12,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getDefaultRuntime } from "../../src/runtime.ts";
+import { buildDelegationGuidance, registerDelegationGuidance } from "../../src/guidance.ts";
 import { renderStatusLines, SubagentStatusWidget } from "../../src/ui.ts";
 import { CATALOG_ENTRY_TYPE } from "../../src/runtime.ts";
 import { completedTurnSeed, createForkProvider, createSpawnProvider } from "../../src/providers.ts";
@@ -94,10 +95,16 @@ export default function selfcheck(pi: ExtensionAPI): void {
 
 		await check("fork seed stops at the parent's last completed turn", () => {
 			const user = { role: "user", content: [{ type: "text", text: "hi" }] };
-			const assistantText = { role: "assistant", content: [{ type: "text", text: "done" }] };
+			const currentUser = { role: "user", content: [{ type: "text", text: "delegate now" }] };
+			const assistantText = {
+				role: "assistant",
+				content: [{ type: "text", text: "done" }],
+				stopReason: "stop",
+			};
 			const assistantCall = {
 				role: "assistant",
 				content: [{ type: "toolCall", id: "call-1", name: "subagent_run", arguments: {} }],
+				stopReason: "toolUse",
 			};
 			const toolResult = {
 				role: "toolResult",
@@ -106,18 +113,87 @@ export default function selfcheck(pi: ExtensionAPI): void {
 				content: [{ type: "text", text: "ok" }],
 			};
 			const dangling = completedTurnSeed([user, assistantCall] as never[]);
-			assert(dangling.length === 1, `dangling tool call survived the trim: ${dangling.length} messages`);
-			const complete = completedTurnSeed([user, assistantCall, toolResult, assistantCall] as never[]);
-			assert(complete.length === 3, `in-turn prefix trimmed below its tool result: ${complete.length} messages`);
-			assert((complete[2] as { role?: string }).role === "toolResult", "trimmed seed must end at the completed tool result");
+			assert(dangling.length === 0, `an unfinished first turn was inherited: ${dangling.length} messages`);
+			const inProgress = completedTurnSeed([user, assistantCall, toolResult] as never[]);
+			assert(inProgress.length === 0, `a tool-loop tail was inherited: ${inProgress.length} messages`);
 			const untouched = completedTurnSeed([user, assistantText] as never[]);
 			assert(untouched.length === 2, "a finished turn must not be modified");
+			const partial = completedTurnSeed([user, assistantText, currentUser, assistantCall, toolResult] as never[]);
+			assert(partial.length === 2, `partial current turn survived the cut: ${partial.length} messages`);
+			assert(partial[1] === assistantText, "the seed must end on the last completed assistant response");
+			const afterToolLoop = completedTurnSeed([user, assistantCall, toolResult, assistantText, currentUser] as never[]);
+			assert(afterToolLoop.length === 4, `completed tool loop lost messages: ${afterToolLoop.length}`);
+			assert(afterToolLoop[3] === assistantText, "completed tool loop must stay in the seed");
 		});
 
 		await check("root is lead and has no parent", () => {
 			const names = runtime.namesOf(rootId);
 			assert(names.self === "lead", `root self name ${names.self}`);
 			assert(names.parent === undefined, "root must not have a parent name");
+		});
+
+		await check("delegation gets a dedicated section and one opt-out-aware nudge", async () => {
+			const handlers = new Map<string, Array<(event: unknown, ctx: unknown) => unknown>>();
+			const sent: Array<{ message: { customType?: string; display?: boolean; content?: string }; options?: unknown }> = [];
+			const fakePi = {
+				on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+					const list = handlers.get(event) ?? [];
+					list.push(handler);
+					handlers.set(event, list);
+					return () => undefined;
+				},
+				sendMessage: (message: { customType?: string; display?: boolean; content?: string }, options?: unknown) => {
+					sent.push({ message, options });
+				},
+			} as unknown as ExtensionAPI;
+			const fakeRuntime = {
+				limit: 8,
+				nudgeAfter: 2,
+				maxDepth: undefined,
+				getMember: () => ({ depth: 1 }),
+			} as unknown as import("../../src/runtime.ts").SubagentRuntime;
+			registerDelegationGuidance(fakePi, fakeRuntime);
+			const ctx = { sessionManager: { getSessionId: () => "guidance-test" } };
+			const sentCount = () => sent.length;
+			const fire = async (event: string, payload: unknown) => {
+				for (const handler of handlers.get(event) ?? []) await handler(payload, ctx);
+			};
+			const promptOptions = () => ({ selectedTools: ["subagent_run"], sections: {} as Record<string, string> });
+			const startPrompt = async (prompt: string) => {
+				const options = promptOptions();
+				await fire("before_agent_start", {
+					messageType: "user",
+					prompt,
+					systemPromptOptions: options,
+				});
+				return options;
+			};
+			const options = await startPrompt("Review the codebase and report the risks");
+			assert(options.sections.delegation === buildDelegationGuidance(8), "delegation section was not installed");
+			assert(options.sections.delegation.includes("proactively"), "delegation section is not proactive");
+			await fire("tool_execution_end", { toolName: "read" });
+			assert(sentCount() === 0, "nudged before reaching the threshold");
+			await fire("tool_execution_end", { toolName: "read" });
+			assert(sentCount() === 1, "no nudge at the threshold");
+			assert(sent[0].message.customType === "subagent-delegation-nudge", "wrong nudge type");
+			assert(sent[0].message.display === false, "nudge must be hidden");
+			assert(JSON.stringify(sent[0].options) === JSON.stringify({ deliverAs: "steer", triggerTurn: true }), "wrong nudge delivery");
+			await fire("tool_execution_end", { toolName: "read" });
+			assert(sentCount() === 1, "nudge repeated in the same prompt");
+			await startPrompt("Do not use subagents for this quick check");
+			await fire("tool_execution_end", { toolName: "read" });
+			await fire("tool_execution_end", { toolName: "read" });
+			assert(sentCount() === 1, "nudge ignored an explicit no-subagent request");
+			await startPrompt("Review the codebase and report the risks");
+			await fire("tool_execution_start", { toolName: "subagent_run" });
+			await fire("tool_execution_end", { toolName: "read" });
+			await fire("tool_execution_end", { toolName: "read" });
+			assert(sentCount() === 1, "nudge fired after the agent already delegated");
+			(fakeRuntime as unknown as { nudgeAfter: number }).nudgeAfter = 0;
+			await startPrompt("Review another area of the codebase");
+			await fire("tool_execution_end", { toolName: "read" });
+			await fire("tool_execution_end", { toolName: "read" });
+			assert(sentCount() === 1, "nudge fired with PI_SUBAGENT_NUDGE_AFTER=0");
 		});
 
 		await check("providers without an execution method are rejected at registration", () => {
@@ -212,7 +288,7 @@ export default function selfcheck(pi: ExtensionAPI): void {
 			await runtime.interrupt("does-not-exist", { kind: "user" });
 		});
 
-		await check("control authority: siblings cannot control each other, the root can", async () => {
+		await check("control authority: self and siblings are rejected, the root can still control", async () => {
 			const first = await runtime.startActivation(rootId, { provider: "fake", prompt: "noop", delivery: "caller" });
 			const second = await runtime.startActivation(rootId, { provider: "fake", prompt: "noop", delivery: "caller" });
 			await first.result;
@@ -222,8 +298,74 @@ export default function selfcheck(pi: ExtensionAPI): void {
 			await expectError("UNAUTHORIZED", () =>
 				runtime.interrupt(second.childId, { kind: "ancestor", sessionId: first.childId }),
 			);
+			await expectError("UNAUTHORIZED", () => runtime.sendMessage(first.childId, first.childId, "self"));
+			await expectError("UNAUTHORIZED", () =>
+				runtime.interrupt(first.childId, { kind: "ancestor", sessionId: first.childId }),
+			);
+			await expectError("UNAUTHORIZED", () =>
+				runtime.closeMember(first.childId, { kind: "ancestor", sessionId: first.childId }),
+			);
+			await expectError("UNAUTHORIZED", () =>
+				runtime.closeMember(second.childId, { kind: "ancestor", sessionId: first.childId }),
+			);
+			await expectError("UNAUTHORIZED", () =>
+				runtime.selectModel(
+					{ childSessionId: first.childId, model: "deepseek/deepseek-flash" },
+					{ kind: "ancestor", sessionId: first.childId },
+				),
+			);
+			assert(runtime.getMember(first.childId), "an unauthorized self-control call removed its target");
+			assert(runtime.getMember(second.childId), "an unauthorized sibling close removed its target");
 			await runtime.interrupt(second.childId, { kind: "ancestor", sessionId: rootId });
 			await runtime.interrupt(second.childId, { kind: "user" });
+			await runtime.closeMember(second.childId, { kind: "ancestor", sessionId: rootId });
+			assert(!runtime.getMember(second.childId), "the root's authorized close did not remove the child");
+		});
+
+		await check("tree interrupt stops only the target's subtree, not siblings", async () => {
+			const disposed: string[] = [];
+			const settle = new Map<string, (result: SubagentResult) => void>();
+			const disposeScoped = runtime.registerProvider({
+				name: "scoped",
+				capabilities: fakeProvider().capabilities,
+				inheritsParentContext: false,
+				async start({ sessionId }) {
+					return {
+						id: sessionId,
+						result: new Promise<SubagentResult>((resolve) => settle.set(sessionId, resolve)),
+						dispose: async () => {
+							disposed.push(sessionId);
+							settle.get(sessionId)?.({ output: "", stopReason: "aborted" });
+						},
+					};
+				},
+			});
+			const parent = await runtime.startActivation(rootId, {
+				provider: "scoped",
+				prompt: "parent",
+				delivery: "caller",
+				name: "scope-parent",
+			});
+			const child = await runtime.startActivation(parent.childId, {
+				provider: "scoped",
+				prompt: "child",
+				delivery: "caller",
+				name: "scope-child",
+			});
+			const sibling = await runtime.startActivation(rootId, {
+				provider: "scoped",
+				prompt: "sibling",
+				delivery: "caller",
+				name: "scope-sibling",
+			});
+			await runtime.interrupt(parent.childId, { kind: "ancestor", sessionId: rootId }, "tree");
+			assert(disposed.includes(parent.childId), "tree interrupt missed its target");
+			assert(disposed.includes(child.childId), "tree interrupt missed a target descendant");
+			assert(!disposed.includes(sibling.childId), "tree interrupt leaked into a sibling subtree");
+			assert(!runtime.getMember(sibling.childId)?.abortRequested, "sibling was marked aborted by another branch");
+			await runtime.disposeMember(sibling.childId);
+			await runtime.disposeMember(parent.childId);
+			disposeScoped();
 		});
 
 		await check("descendants list includes cataloged members with paths", async () => {

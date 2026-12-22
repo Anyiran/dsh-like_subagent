@@ -86,15 +86,29 @@ python demo/run_demo.py --tui   # 状态栏截图（需要 pip install pywinpty 
 
 | 工具 | 用途 |
 |---|---|
-| `subagent_run` | 委派 1-8 个任务。`provider: spawn`（全新上下文）或 `fork`（继承父会话记录）。`wait: false` 时结果以通知形式返回；加 `notify: "silent"` 则只留给 `subagent_wait` 读取。 |
+| `subagent_run` | 委派 1-8 个任务。`provider: spawn`（全新上下文）或 `fork`（继承父会话中已完成的轮次，不含当前未完成轮次）。默认立即返回，并以 `subagent-settled` 通知回报每个子代理；传 `wait: true` 才会在本次调用中阻塞等待。`notify: "silent"` 只用于之后会用 `subagent_wait` 收集结果的调用。 |
 | `subagent_wait` | 等待运行中的成员（或指定目标）并读取结果。 |
 | `subagent_list` | 查看树结构：名字/路径、深度、状态、提供者、模型。 |
 | `subagent_message` | 转向运行中的子代理；对空闲成员开启新一轮；对已关闭成员冷恢复。 |
-| `subagent_interrupt` | 取消成员的当前执行（`scope: agent` 或 `tree`）。激活和它的收件箱保留。 |
-| `subagent_close` | 释放成员及其后代，腾出容量。持久会话仍可冷恢复。 |
+| `subagent_interrupt` | 取消成员的当前执行。`scope: agent`（默认）只中断它；`tree` 还会中断它的后代，但不会影响兄弟分支。激活和它的收件箱保留。 |
+| `subagent_close` | 释放经授权的成员及其后代，腾出容量。持久会话仍可冷恢复。 |
 | `subagent_select_model` | 把运行中的子代理改派到其他模型 / 推理强度。 |
 
 `/agents` 会打印树、容量、提供者以及发现的代理预设。
+
+### 主动委派
+
+这个移植追求 DSH 的工作方式，而不是把子代理做成很少使用的可选工具。每个能调用
+`subagent_run` 的会话都会获得独立的 `<delegation>` 系统提示词段落：要求模型
+无需用户点名，就主动委派非平凡工作；在一条 assistant 消息中同时启动相互独立
+的子代理；子代理运行时继续做有用的工作；只剩等待结果时结束本轮，而不是调用
+`subagent_wait` 或轮询。默认的异步模式（`wait: false`、`notify: "parent"`）
+支撑这一循环：`subagent-settled` 自定义消息会唤醒父代理开始新一轮。
+
+如果模型仍未委派并持续自己探索，运行时在连续 `PI_SUBAGENT_NUDGE_AFTER` 次
+工具调用都没有 `subagent_run` 后，会向当前运行注入一次隐藏的
+`subagent-delegation-nudge` 提醒（默认 4，设为 0 关闭）。用户明确要求不要使用
+子代理时会跳过提醒；任务若已完成，模型也可以忽略它。
 
 ### 实时状态栏（TUI）
 
@@ -127,9 +141,10 @@ reviewer: subagent_list -> subagent_wait(["worker-a","worker-b"]) -> 复核
 reviewer: "SUPERVISOR VERDICT: PASS|FAIL"
 ```
 
-成员可以读取和消息同树的任意其他成员（`lead` 除外），但
+成员可以读取和消息同树的任意其他成员（自己和 `lead` 除外），但
 `subagent_interrupt`、`subagent_close`、`subagent_select_model` 只允许用户、
 root 或目标的创建祖先执行。因此兄弟 reviewer 只能报告，不能强制执行。
+`scope: tree` 的中断也限定在所指定目标的分支内。
 
 **祖先型监督（闭环）。** 只启动一个 supervisor，让它自己 spawn 若干 worker。
 作为创建祖先，它可以等待、中断、重试和关闭这些 worker，而 lead 只需面对
@@ -139,14 +154,15 @@ supervisor 一个入口。
 
 - `spawn` 的 reviewer 只能看到兄弟的输出，看不到产生这些输出的任务提示。请把
   验收标准写进它的任务，或让 supervisor 自己撰写任务。
-- reviewer 会占用一个驻留名额（`PI_SUBAGENT_LIMIT`，默认 4）。
+- reviewer 会占用一个驻留名额（`PI_SUBAGENT_LIMIT`，默认 8）。
 - `subagent_wait` 会逐个阻塞等待；给 reviewer 设置 `timeoutMs` 以免挂住。
 
 ## 约定映射
 
 | DSH 概念 | 实现 |
 |---|---|
-| `SubagentProvider` | `src/providers.ts`：`spawn` 与 `fork`。`prepareContinuable()` 选择本地执行；外部提供者改为实现 `start()`。 |
+| `SubagentProvider` | `src/providers.ts`：`spawn` 与 `fork`。`fork` 在父会话最后一个已完成的 assistant 轮次处截断，对应 DSH 复制到 `turn/end` 的种子。`prepareContinuable()` 选择本地执行；外部提供者改为实现 `start()`。 |
+| 共享委派指引 | `src/guidance.ts` 为根与子会话渲染独立的 `<delegation>` 段落；如果模型持续自行探索而未调用 `subagent_run`，会注入一次隐藏提醒。 |
 | `SubagentCapabilities` | 在任何子代理创建前由 `SubagentRuntime.validateRequest` 校验（`agentOptions`、`agentPreset`、`depthLimit`；`outputSchema` 声明为不支持）。 |
 | `SubagentActivation` | `startActivation()` 预留身份、容量和名字，发布子代理，记录目录项，并返回 `{ childId, name, result, dispose() }`。 |
 | `SubagentResult` | `{ output, diagnostic?, stopReason, durationMs }`。`stopReason` 把 pi 的结束词汇映射为 `completed / aborted / error / max-tokens / refusal`。 |
@@ -161,9 +177,10 @@ supervisor 一个入口。
 
 | 变量 | 默认值 | 含义 |
 |---|---|---|
-| `PI_SUBAGENT_LIMIT` | `4` | 每棵树的最大驻留子代理数（运行中 + 空闲）。 |
+| `PI_SUBAGENT_LIMIT` | `8` | 每棵树的最大驻留子代理数（运行中 + 空闲）。 |
 | `PI_SUBAGENT_MAX_DEPTH` | 未设置 | 默认的绝对委派深度上限。 |
 | `PI_SUBAGENT_AGENT_SCOPE` | `user` | 预设发现范围：`user`、`project` 或 `both`。 |
+| `PI_SUBAGENT_NUDGE_AFTER` | `4` | 未调用 `subagent_run` 而进行的工具调用达到此次数后，注入一次主动提醒；`0` 关闭。 |
 
 项目预设（`.pi/agents/*.md`）由仓库控制提示词。只在你信任的仓库中启用
 `project`/`both`。
@@ -202,8 +219,6 @@ You are a recon specialist. Return compressed, file-and-line accurate findings.
 ## 已知差异
 
 - `outputSchema` / 结构化结果声明为不支持（能力标志）。
-- `fork` 子代理会继承父会话，包括创建它的那条指令，因此它可能反过来重放这次
-  委派而不是回答任务。请让 fork 的任务明确覆盖先前指令，或优先使用 `spawn`。
 - `subagent_wait` 没有默认超时。树可能卡住时（例如后端一直不结束）请传
   `timeoutMs`。
 - 没有远程/RPC 接口（`prompt`、`interruptByUser`、`selectModelByUser`），也没有
@@ -213,13 +228,13 @@ You are a recon specialist. Return compressed, file-and-line accurate findings.
 ## 测试
 
 ```bash
-python tests/run_tests.py           # 14 个场景，使用真实模型
+python tests/run_tests.py           # 15 个场景，使用真实模型
 python tests/run_tests.py 00 04 05  # 只跑子集
 ```
 
 - `tests/core/selfcheck.ts` —— 确定性的核心检查（不调用模型）：提供者描述符、
-  fork 种子裁剪、能力校验拒绝、名字规则/解析、目录持久化、外部输入拒绝、树权限与
-  控制权限（兄弟不能互相控制）、销毁、提供者移除。
+  已完成轮次的 fork 种子裁剪、能力校验拒绝、名字规则/解析、目录持久化、外部输入拒绝、树权限与
+  控制权限（自己和兄弟都不能控制目标；tree 中断不会越入兄弟分支）、销毁、提供者移除。
 - `tests/run_tests.py` —— 脚本化 `pi` 运行，断言工具结果和事件流：spawn、fork、
   嵌套、容量 + close、转向、中断 + 恢复、深度限制、名字校验、父级投递、冷恢复、
   模型改派、`lead` 保护、预设。
@@ -229,12 +244,13 @@ pip install pywinpty pyte
 python tests/tui/test_tui.py        # 在 ConPTY 中运行真实 TUI，验证状态栏
 ```
 
-TUI 测试使用隔离的 `PI_CODING_AGENT_DIR`，并断言真实的 `~/.pi/agent` 在测试后
+场景套件和 TUI 测试都使用隔离的 `PI_CODING_AGENT_DIR`；场景运行器只把认证和
+模型元数据复制到临时 agent 目录。TUI 测试还会断言真实的 `~/.pi/agent` 在测试后
 逐字节不变。它还会快照 pyte 屏幕缓冲（文本 + 颜色），供
 `python demo/run_demo.py --tui` 渲染 `demo/output/widget.png`。
 
-场景矩阵见 [tests/README.md](tests/README.md)。最近一次运行：**14/14 场景通过**、
-核心自检 **18/18** 断言、真实终端状态栏测试 **PASS**。
+场景矩阵见 [tests/README.md](tests/README.md)。最近一次运行：**15/15 场景通过**、
+核心自检 **20/20** 断言、真实终端状态栏测试 **PASS**。
 
 ## 开发
 
@@ -252,7 +268,7 @@ npm run typecheck
 
 ```bash
 npm run typecheck
-python tests/run_tests.py    # 14 个场景，使用真实模型
+python tests/run_tests.py    # 15 个场景，使用真实模型
 npm pack --dry-run           # 确认 tarball 只包含运行所需文件
 git tag -a vX.Y.Z -m "dsh-like_subagent X.Y.Z" && git push origin vX.Y.Z
 ```

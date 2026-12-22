@@ -55,12 +55,14 @@ type Listener<K extends keyof SubagentRuntimeEvents> = (payload: SubagentRuntime
 
 /** Options for one runtime instance. */
 export interface SubagentRuntimeOptions {
-	/** Maximum resident children per tree. Default 4 (override with PI_SUBAGENT_LIMIT). */
+	/** Maximum resident children per tree. Default 8 (override with PI_SUBAGENT_LIMIT). */
 	limit?: number;
 	/** Default delegation-depth cap for children. */
 	maxDepth?: number;
 	/** Where agent presets are discovered from. Default `user`. */
 	agentScope?: AgentScope;
+	/** Exploratory tool calls without subagent_run before a proactive nudge. 0 disables. */
+	nudgeAfter?: number;
 }
 
 /** Registered execution state for one tree member. */
@@ -90,6 +92,7 @@ export class SubagentRuntime {
 	readonly limit: number;
 	readonly maxDepth?: number;
 	readonly agentScope: AgentScope;
+	readonly nudgeAfter: number;
 
 	private readonly members = new Map<string, MemberRecord>();
 	private readonly providers = new Map<string, SubagentProvider>();
@@ -98,9 +101,14 @@ export class SubagentRuntime {
 
 	constructor(options: SubagentRuntimeOptions = {}) {
 		const envLimit = Number(process.env.PI_SUBAGENT_LIMIT);
-		this.limit = options.limit ?? (Number.isFinite(envLimit) && envLimit > 0 ? Math.floor(envLimit) : 4);
+		this.limit = options.limit ?? (Number.isFinite(envLimit) && envLimit > 0 ? Math.floor(envLimit) : 8);
 		this.maxDepth = options.maxDepth;
 		this.agentScope = options.agentScope ?? "user";
+		const rawNudgeAfter = process.env.PI_SUBAGENT_NUDGE_AFTER;
+		const envNudgeAfter = rawNudgeAfter ? Number(rawNudgeAfter) : Number.NaN;
+		this.nudgeAfter =
+			options.nudgeAfter ??
+			(Number.isFinite(envNudgeAfter) && envNudgeAfter >= 0 ? Math.floor(envNudgeAfter) : 4);
 	}
 
 	// ---------------------------------------------------------------- providers
@@ -852,6 +860,9 @@ export class SubagentRuntime {
 		this.requireMember(senderId);
 		const rootId = this.rootOf(senderId);
 		const targetId = this.resolveName(senderId, targetRef, options.signal);
+		if (targetId === senderId) {
+			throw new SubagentError("UNAUTHORIZED", "A member cannot message itself.");
+		}
 		if (targetId === rootId) {
 			throw new SubagentError("UNAUTHORIZED", "Subagent tools cannot message the tree root.");
 		}
@@ -888,10 +899,13 @@ export class SubagentRuntime {
 		if (!target) return;
 		this.authorizeTarget(target, authority);
 		if (scope === "tree") {
-			const rootId = this.rootOf(targetId);
 			for (const member of [...this.members.values()]) {
 				if (member.isRoot || member.sessionId === targetId) continue;
-				if (this.rootOf(member.sessionId) !== rootId) continue;
+				// "tree" means this target's own subtree, never its siblings or ancestors.
+				// Restricting the walk also means an authorized ancestor's tree interrupt
+				// cannot silently reach members outside the branch where that ancestor
+				// received authority.
+				if (!this.isDescendantOf(member.sessionId, targetId)) continue;
 				await this.interruptOne(member).catch(() => undefined);
 			}
 		}
@@ -925,12 +939,34 @@ export class SubagentRuntime {
 		// The root owns every member of its tree, including cold-resumed members whose
 		// creation ancestors are offline.
 		if (authorityMember.isRoot) return;
-		let current: MemberRecord | undefined = target;
+		// Self is not an ancestor. Start at the target's creator so messaging-only
+		// members cannot use interrupt, close or re-route on themselves either.
+		let current: MemberRecord | undefined = target.parentId ? this.members.get(target.parentId) : undefined;
 		while (current) {
 			if (current.sessionId === authority.sessionId) return;
 			current = current.parentId ? this.members.get(current.parentId) : undefined;
 		}
 		throw new SubagentError("UNAUTHORIZED", "Only the user or a creation ancestor may control this subagent.");
+	}
+
+	/** Walk direct creator links using live records only. */
+	private isDescendantOf(candidateId: string, ancestorId: string): boolean {
+		let current = this.members.get(candidateId)?.parentId;
+		const seen = new Set<string>();
+		while (current && !seen.has(current)) {
+			if (current === ancestorId) return true;
+			seen.add(current);
+			current = this.members.get(current)?.parentId;
+		}
+		return false;
+	}
+
+	/** Authorize and dispose one live member. Its catalog entry stays discoverable. */
+	async closeMember(childId: string, authority: SubagentAuthority): Promise<void> {
+		const target = this.members.get(childId);
+		if (!target) return;
+		this.authorizeTarget(target, authority);
+		await this.disposeMember(childId);
 	}
 
 	// ------------------------------------------------------------- model select

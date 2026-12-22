@@ -3,6 +3,71 @@
 All notable changes to `dsh-like_subagent` are documented here. Headings follow
 pi's changelog format so package updates surface under "Extension Updates".
 
+## [Unreleased]
+
+### Changed
+
+- `subagent_run` now defaults to asynchronous parent-delivery mode
+  (`wait: false`, `notify: "parent"`). It returns when children start and their
+  `subagent-settled` notices wake the parent; `wait: true` remains available
+  for callers that need results in the same turn. This matches DSH's
+  start-and-continue flow instead of a blocking delegation call.
+- The default resident-child limit is now 8 (was 4), matching DSH's default
+  concurrency. `PI_SUBAGENT_LIMIT` still overrides it.
+- Delegation guidance now lives in its own `<delegation>` system-prompt section,
+  installed for root and child sessions that can call `subagent_run`. It ports
+  DSH's shared guidance: delegate proactively, start independent children
+  together, keep working, and end the turn when only results remain. The old
+  flat rule wording and `subagent_wait` guidance were shortened to match.
+
+### Added
+
+- A one-shot, hidden `subagent-delegation-nudge` is steered into a run after
+  `PI_SUBAGENT_NUDGE_AFTER` tool calls without `subagent_run` (default 4).
+  It never fires after delegation, is skipped for an explicit "no subagents"
+  request, and can be disabled with `0`.
+
+### Fixed
+
+- `fork` now cuts the inherited transcript after the parent's last completed
+  assistant turn, matching DSH's seed through `turn/end`. The current user
+  request, the delegation tool call and unfinished tool results are no longer
+  copied, so a fork child cannot replay the parent's delegation instruction.
+  With no completed parent turn yet, the fork seed is empty.
+- `subagent_close` now requires the user, the root, or a creation ancestor.
+  Previously any live member could resolve a name and dispose a sibling (or its
+  whole branch). Self and sibling close attempts now return `UNAUTHORIZED`.
+- Self-directed `subagent_message`, `subagent_interrupt` and
+  `subagent_select_model` are rejected. Ancestor authority is now strict, so a
+  member cannot act on itself through the ancestor path; root/user authority is
+  unchanged.
+- `subagent_interrupt` with `scope: "tree"` now walks only the addressed
+  target's descendants. It no longer cancels the target's siblings or other
+  branches of the root tree.
+
+### Tests
+
+- The deterministic self-check now covers self/sibling control rejection,
+  authorized root close, subtree-only tree interrupts, completed-turn-only fork
+  seeds, and the proactive-guidance/nudge state machine (20/20 assertions).
+- Scenario `02-fork-inherits-context` now first completes a turn in one process
+  and forks in a continued turn, proving the child inherits the remembered
+  token without replaying the delegation.
+- The scenario runner copies only auth/model metadata into a temporary
+  `PI_CODING_AGENT_DIR`, so test runs no longer write to the real
+  `~/.pi/agent` (matching the TUI test's isolation).
+- The cold-resume fixture labels PLUM an explicit test token, avoiding an
+  unrelated model refusal triggered by the old "passphrase" wording.
+- The TUI test now copies pi's `fd`/`rg` helper binaries into its temporary
+  agent dir and waits for startup to finish, so a helper download cannot be
+  mistaken for a missing status widget.
+- Scenario `09-parent-delivery-notice` now requires a real `subagent-settled`
+  custom message that starts a new parent turn; the old raw-string assertion
+  could pass from the prompt or schema text alone.
+- Scenario `14-proactive-delegation` sends a neutral review prompt that never
+  mentions subagents and requires the model to call `subagent_run` (15/15
+  scenarios).
+
 ## [0.1.1] - 2026-12-13
 
 Documentation-only release: GitHub is the primary install path.

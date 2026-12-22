@@ -92,15 +92,32 @@ nested delegation shares one runtime and one tree.
 
 | Tool | Purpose |
 |---|---|
-| `subagent_run` | Delegate 1-8 tasks. `provider: spawn` (fresh context) or `fork` (parent transcript). `wait: false` reports results as notices; add `notify: "silent"` to keep them for `subagent_wait` only. |
+| `subagent_run` | Delegate 1-8 tasks. `provider: spawn` (fresh context) or `fork` (the parent's completed turns, not the current unfinished turn). By default it returns immediately and reports each child with a `subagent-settled` notice; pass `wait: true` to block in this turn. `notify: "silent"` is only for calls you will collect with `subagent_wait`. |
 | `subagent_wait` | Join running members (or named targets) and read their results. |
 | `subagent_list` | Inspect the tree: name/path, depth, status, provider, model. |
 | `subagent_message` | Steer a running child, start a turn for an idle one, or cold-resume a closed one. |
-| `subagent_interrupt` | Cancel a member's current execution (`scope: agent` or `tree`). The activation and its inbox survive. |
-| `subagent_close` | Release a member and its descendants, freeing capacity. The durable session stays cold-resumable. |
+| `subagent_interrupt` | Cancel a member's current execution. `scope: agent` (default) interrupts only it; `tree` also interrupts its descendants, never siblings. The activation and its inbox survive. |
+| `subagent_close` | Release an authorized member and its descendants, freeing capacity. The durable session stays cold-resumable. |
 | `subagent_select_model` | Re-route a live child to another model / reasoning effort. |
 
 `/agents` prints the tree, capacity, providers and discovered agent presets.
+
+### Proactive delegation
+
+This port aims for the DSH working style, not a rarely used optional tool. Every
+session that can call `subagent_run` gets a dedicated `<delegation>` system-prompt
+section. It tells the model to delegate non-trivial work without being asked to,
+start independent children in one assistant message, keep useful work going while
+they run, and end its turn rather than calling `subagent_wait` or polling when
+only their results remain. The asynchronous default (`wait: false`,
+`notify: "parent"`) supports that loop: a `subagent-settled` custom message
+wakes the parent for a new turn.
+
+If the model still explores inline without delegating, the runtime steers one
+hidden `subagent-delegation-nudge` reminder into the current run after
+`PI_SUBAGENT_NUDGE_AFTER` tool calls with no `subagent_run` (default 4; set 0
+to disable). A prompt that explicitly asks not to use subagents opts out, and the
+model may ignore the reminder for a task that is already complete.
 
 ### Live status widget (TUI)
 
@@ -137,10 +154,11 @@ reviewer: subagent_list -> subagent_wait(["worker-a","worker-b"]) -> verify
 reviewer: "SUPERVISOR VERDICT: PASS|FAIL"
 ```
 
-A member may read and message any other member of its tree (except `lead`), but
-`subagent_interrupt`, `subagent_close` and `subagent_select_model` are limited
-to the user, the root, and the target's creation ancestors. A sibling reviewer
-therefore reports; it never enforces.
+A member may read and message any other member of its tree (except itself and
+`lead`), but `subagent_interrupt`, `subagent_close` and
+`subagent_select_model` are limited to the user, the root, and the target's
+creation ancestors. A sibling reviewer therefore reports; it never enforces.
+A `scope: tree` interrupt stays inside the addressed target's branch.
 
 **Ancestor supervisor (closes the loop).** Start a single supervisor and let it
 spawn the workers itself. As their creation ancestor it can wait, interrupt,
@@ -150,14 +168,15 @@ Caveats:
 
 - A `spawn` reviewer sees sibling outputs, not the tasks that produced them.
   Put the acceptance criteria in its task, or let the supervisor write the tasks.
-- A reviewer occupies a resident slot (`PI_SUBAGENT_LIMIT`, default 4).
+- A reviewer occupies a resident slot (`PI_SUBAGENT_LIMIT`, default 8).
 - `subagent_wait` blocks per target; pass `timeoutMs` so a reviewer cannot hang.
 
 ## Contract mapping
 
 | DSH concept | Implementation |
 |---|---|
-| `SubagentProvider` | `src/providers.ts`: `spawn` and `fork`. `prepareContinuable()` selects local execution; an external provider implements `start()` instead. |
+| `SubagentProvider` | `src/providers.ts`: `spawn` and `fork`. `fork` cuts the parent transcript after its last completed assistant turn, as DSH's seed through `turn/end`. `prepareContinuable()` selects local execution; an external provider implements `start()` instead. |
+| Shared delegation guidance | `src/guidance.ts` renders a dedicated `<delegation>` section for root and child sessions, and steers one hidden nudge when inline exploration continues without `subagent_run`. |
 | `SubagentCapabilities` | Validated in `SubagentRuntime.validateRequest` before any child is prepared (`agentOptions`, `agentPreset`, `depthLimit`; `outputSchema` is declared unsupported). |
 | `SubagentActivation` | `startActivation()` reserves identity, capacity and name, publishes the child, records the catalog entry, and returns `{ childId, name, result, dispose() }`. |
 | `SubagentResult` | `{ output, diagnostic?, stopReason, durationMs }`. `stopReason` maps pi's turn-end vocabulary to `completed / aborted / error / max-tokens / refusal`. |
@@ -172,9 +191,10 @@ Caveats:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PI_SUBAGENT_LIMIT` | `4` | Maximum resident children per tree (running + idle). |
+| `PI_SUBAGENT_LIMIT` | `8` | Maximum resident children per tree (running + idle). |
 | `PI_SUBAGENT_MAX_DEPTH` | unset | Default absolute delegation-depth cap. |
 | `PI_SUBAGENT_AGENT_SCOPE` | `user` | Preset discovery: `user`, `project`, or `both`. |
+| `PI_SUBAGENT_NUDGE_AFTER` | `4` | Tool calls without `subagent_run` before one proactive reminder; `0` disables. |
 
 Project presets (`.pi/agents/*.md`) are repo-controlled prompts. Only enable
 `project`/`both` in repositories you trust.
@@ -214,9 +234,6 @@ children always keep the subagent tools so delegation can nest.
 ## Known gaps
 
 - `outputSchema` / structured results are declared unsupported (capability flag).
-- A `fork` child inherits the parent's conversation, including the instruction
-  that created it; it can replay that delegation instead of answering its task.
-  Phrase fork tasks so they override earlier instructions, or prefer `spawn`.
 - `subagent_wait` has no default deadline. Pass `timeoutMs` when a tree could
   stall, for example on a backend that never settles.
 - No remote/RPC faces (`prompt`, `interruptByUser`, `selectModelByUser`) and no
@@ -227,14 +244,15 @@ children always keep the subagent tools so delegation can nest.
 ## Tests
 
 ```bash
-python tests/run_tests.py           # 14 scenarios, live model
+python tests/run_tests.py           # 15 scenarios, live model
 python tests/run_tests.py 00 04 05  # subset
 ```
 
 - `tests/core/selfcheck.ts` — deterministic core checks (no model calls):
-  provider descriptors, fork seed trimming, capability rejection, name
+  provider descriptors, completed-turn fork seed cutting, capability rejection, name
   rules/resolution, catalog persistence, external input rejection, tree and
-  control authority (siblings cannot control each other), disposal, provider removal.
+  control authority (self/siblings rejected; a tree interrupt cannot cross into
+  a sibling branch), disposal, provider removal.
 - `tests/run_tests.py` — scripted `pi` runs asserting on tool results and the
   event stream: spawn, fork, nesting, capacity + close, steering, interrupt +
   resume, depth limit, name validation, parent delivery, cold resume,
@@ -245,13 +263,14 @@ pip install pywinpty pyte
 python tests/tui/test_tui.py        # real TUI in a ConPTY, verifies the widget
 ```
 
-The TUI test runs with an isolated `PI_CODING_AGENT_DIR` and asserts the real
-`~/.pi/agent` is byte-identical afterwards. It also snapshots the pyte screen
-buffer (text + colors) so `python demo/run_demo.py --tui` can render
-`demo/output/widget.png`.
+Both suites run with an isolated `PI_CODING_AGENT_DIR`; the scenario runner
+copies only auth/model metadata into a temporary agent home. The TUI test also
+asserts the real `~/.pi/agent` is byte-identical afterwards. It snapshots the
+pyte screen buffer (text + colors) so `python demo/run_demo.py --tui` can
+render `demo/output/widget.png`.
 
 See [tests/README.md](tests/README.md) for the scenario matrix. Latest runs:
-**14/14 scenarios passed**, core self-check **18/18** assertions, and the
+**15/15 scenarios passed**, core self-check **20/20** assertions, and the
 real-terminal widget test **PASS**.
 
 ## Development
@@ -272,7 +291,7 @@ resolution and contains no machine-specific paths.
 
 ```bash
 npm run typecheck
-python tests/run_tests.py    # 14 scenarios, live model
+python tests/run_tests.py    # 15 scenarios, live model
 npm pack --dry-run           # confirm the tarball contains only runtime files
 git tag -a vX.Y.Z -m "dsh-like_subagent X.Y.Z" && git push origin vX.Y.Z
 ```

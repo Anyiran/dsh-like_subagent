@@ -15,6 +15,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { discoverAgents } from "./src/agents.ts";
+import { registerDelegationGuidance } from "./src/guidance.ts";
 import { SUBAGENT_TOOL_NAMES } from "./src/names.ts";
 import { createForkProvider, createSpawnProvider } from "./src/providers.ts";
 import { getDefaultRuntime } from "./src/runtime.ts";
@@ -53,6 +54,7 @@ export default function subagentExtension(pi: ExtensionAPI): void {
 	// reload never double-registers a name. The calling member is derived from the
 	// tool context at execution time.
 	registerSubagentTools(pi, runtime);
+	registerDelegationGuidance(pi, runtime);
 
 	let widget: SubagentStatusWidget | undefined;
 

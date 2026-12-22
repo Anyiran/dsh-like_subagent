@@ -8,15 +8,14 @@ Two scripted delegations are recorded, because they need different prompts:
           `subagent_wait` joins both.
   steer — a running child is redirected with `subagent_message`, then joined.
 
-`fork` is covered by `tests/run_tests.py 02`. It is not scripted here because a
-fork child inherits the parent's own delegation instruction and tends to replay
-it, which makes the recording noisy and slow rather than illustrative.
+`fork` is covered by `tests/run_tests.py 02`, which completes a turn before
+forking so the child inherits only completed parent history.
 
 Usage:
   python demo/run_demo.py                       # headless: writes demo/output/*
   python demo/run_demo.py --tui                 # Windows ConPTY screen of the live widget
   python demo/run_demo.py --model deepseek/deepseek-v4-pro
-  python demo/run_demo.py --only fork           # one scenario
+  python demo/run_demo.py --only tree           # one scenario
 """
 
 from __future__ import annotations

@@ -23,10 +23,8 @@ Requirements:
 - `pi` on `PATH`, with a working model (the recordings use `deepseek/deepseek-flash`).
 - The TUI screenshot additionally needs `pip install pywinpty pyte pillow`.
 
-The scenarios intentionally avoid `fork`: a fork child inherits the parent's
-conversation, including the instruction that created it, and often replays that
-delegation instead of answering, which makes the recording noisy. Fork is
-covered deterministically by `python tests/run_tests.py 02`.
+Fork is covered by `python tests/run_tests.py 02`, which completes a turn
+before forking so the child inherits only completed parent history.
 
 `run_demo.py` also records the package version, `pi --version`, the model and the
 wall time into each transcript, so a reader can tell which harness produced it.

@@ -7,6 +7,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { registerDelegationGuidance } from "./guidance.ts";
 import type { MemberRecord, SubagentRuntime } from "./runtime.ts";
 import { registerSubagentTools } from "./tools.ts";
 
@@ -15,5 +16,6 @@ export function childExtensionFactory(runtime: SubagentRuntime, node: MemberReco
 	return (pi: ExtensionAPI): void => {
 		runtime.registerChild(node, pi);
 		registerSubagentTools(pi, runtime);
+		registerDelegationGuidance(pi, runtime);
 	};
 }

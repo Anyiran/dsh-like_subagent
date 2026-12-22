@@ -2,8 +2,8 @@
  * Built-in providers and local child-session materialization.
  *
  * `spawn` starts a child with no inherited transcript; `fork` seeds it with the
- * parent's completed-turn prefix. Both run in-process, own a durable session
- * file, and stay continuable through the runtime's catalog.
+ * parent's transcript through its last completed turn. Both run in-process,
+ * own a durable session file, and stay continuable through the runtime's catalog.
  */
 
 import { join } from "node:path";
@@ -54,10 +54,9 @@ export function createForkProvider(): SubagentProvider {
 			signal?.throwIfAborted();
 			const manager = parent.sessionManager;
 			if (!manager) return {};
-			// `buildContextEntries()` applies compaction, so the seed is exactly the
-			// transcript the parent model currently sees. It is then trimmed to a
-			// completed-turn prefix: the parent is usually mid-tool when a fork starts,
-			// and a dangling assistant tool call would make the child replay it.
+			// `buildContextEntries()` applies compaction. The cut below then follows
+			// the DSH contract: inherit through the parent's last completed turn, not
+			// the unfinished turn that contains this delegation tool call.
 			const seed = completedTurnSeed(
 				manager.buildContextEntries().flatMap((entry) => sessionEntryToContextMessages(entry)) as Message[],
 			);
@@ -67,26 +66,34 @@ export function createForkProvider(): SubagentProvider {
 }
 
 /**
- * Drop a dangling tail from a forked transcript.
+ * Keep the parent transcript through its last completed turn.
  *
- * The parent transcript usually ends with the assistant tool call that started
- * the fork, and its result does not exist yet. Sending that tail to the child
- * leaves the conversation in an unfinished state, so the child reads it as
- * instructions to replay the parent's plan (and may wait on itself). Only
- * messages up to the last completed turn are inherited.
+ * A fork starts while the parent is inside a turn: the current user request,
+ * the assistant's delegation tool call and possibly prior tool results belong
+ * to unfinished work. Like DSH's copy through the last `turn/end`, this
+ * function cuts after the last assistant message that did not request tools.
+ * Trailing work in the current turn is not inherited, so the child cannot
+ * mistake the parent's delegation instruction for its own task. With no
+ * completed assistant response yet, the seed is empty.
  */
 export function completedTurnSeed(messages: readonly Message[]): Message[] {
-	const seed = [...messages];
-	while (seed.length > 0) {
-		const last = seed[seed.length - 1] as { role?: string; content?: unknown };
-		if (last.role !== "assistant" || !Array.isArray(last.content)) break;
-		const hasToolCall = last.content.some(
-			(part) => (part as { type?: string } | undefined)?.type === "toolCall",
-		);
-		if (!hasToolCall) break;
-		seed.pop();
+	for (let index = messages.length - 1; index >= 0; index -= 1) {
+		const message = messages[index] as { role?: string; content?: unknown; stopReason?: string };
+		if (message.role !== "assistant") continue;
+		const hasToolCall =
+			Array.isArray(message.content) &&
+			message.content.some((part) => (part as { type?: string } | undefined)?.type === "toolCall");
+		if (
+			hasToolCall ||
+			message.stopReason === "toolUse" ||
+			message.stopReason === "pending" ||
+			message.stopReason === "deferred"
+		) {
+			continue;
+		}
+		return messages.slice(0, index + 1);
 	}
-	return seed;
+	return [];
 }
 
 /** Options for materializing one local child. */

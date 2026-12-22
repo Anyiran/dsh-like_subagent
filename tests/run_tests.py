@@ -16,12 +16,14 @@ Artifacts (raw JSONL per phase) are written to tests/results/.
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -36,6 +38,25 @@ PI = shutil.which("pi") or "pi"
 BASE_ENV = {
     "PI_SUBAGENT_AGENT_SCOPE": "both",
 }
+
+
+def prepare_agent_home() -> Path:
+    """Give pi a throwaway agent dir so tests never write the user's ~/.pi/agent."""
+    source = Path(os.environ.get("PI_CODING_AGENT_DIR") or (Path.home() / ".pi" / "agent"))
+    home = Path(tempfile.mkdtemp(prefix="pi-subagent-tests-"))
+    for name in ("auth.json", "models-store.json"):
+        candidate = source / name
+        if candidate.exists():
+            shutil.copy2(candidate, home / name)
+    settings = {
+        "defaultProvider": "deepseek",
+        "defaultModel": "deepseek-flash",
+        "defaultThinkingLevel": "low",
+        "quietStartup": True,
+    }
+    (home / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    atexit.register(shutil.rmtree, home, ignore_errors=True)
+    return home
 
 
 def scenario(
@@ -86,13 +107,21 @@ SCENARIOS: list[dict] = [
         [
             {
                 "prompt": (
-                    "SECRET-TOKEN-7Q. Call subagent_run exactly once with provider \"fork\" and task "
-                    '"Quote the exact user token that looks like SECRET-TOKEN-XX. Reply with only that token." '
-                    "Set wait to true and report the tool's exact text."
+                    "Remember this exact token for a later question: SECRET-TOKEN-7Q. "
+                    "Do not call any tools. Reply with exactly READY and stop."
+                ),
+            },
+            {
+                "continue": True,
+                "prompt": (
+                    'Call subagent_run exactly once with provider "fork" and task '
+                    '"Quote the exact token I asked you to remember in the earlier completed turn. '
+                    'Reply with only that token." Set wait to true and report the tool\'s exact text.'
                 ),
                 "expect": {"subagent_run": ["✓", "SECRET-TOKEN-7Q", "completed"]},
-            }
+            },
         ],
+        persist=True,
     ),
     scenario(
         "03-nested-tree-and-paths",
@@ -209,10 +238,12 @@ SCENARIOS: list[dict] = [
         [
             {
                 "prompt": (
-                    'Call subagent_run exactly once with wait false, name "notifier", task: '
-                    '"Reply with exactly NOTICE-OK". Then reply with exactly STARTED and stop.'
+                    'Call subagent_run exactly once with name "notifier", task '
+                    '"Reply with exactly NOTICE-OK", wait false, and notify "parent". '
+                    "After the tool returns, reply with exactly STARTED and stop; do not call any more tools. "
+                    "The result will arrive in a later completion notice."
                 ),
-                "stream": ["subagent-settled", "NOTICE-OK"],
+                "notices": [{"customType": "subagent-settled", "contains": "NOTICE-OK"}],
                 "expect": {"subagent_run": ["Started"]},
             }
         ],
@@ -223,7 +254,7 @@ SCENARIOS: list[dict] = [
             {
                 "prompt": (
                     'Call subagent_run exactly once with wait true and one task named "keeper" whose task is: '
-                    '"The passphrase is PLUM. Reply with exactly OK." Then report the tool text.'
+                    '"The test token is PLUM. Reply with exactly OK." Then report the tool text.'
                 ),
                 "expect": {"subagent_run": ["keeper", "OK"]},
             },
@@ -231,7 +262,7 @@ SCENARIOS: list[dict] = [
                 "continue": True,
                 "prompt": (
                     'Call subagent_message with target "keeper" and message '
-                    '"What is the passphrase? Reply with only it". Then call subagent_wait with '
+                    '"What was the test token from the earlier task? Reply with only it". Then call subagent_wait with '
                     'targets ["keeper"]. Report both tool texts.'
                 ),
                 "expect": {
@@ -284,6 +315,18 @@ SCENARIOS: list[dict] = [
             }
         ],
         workdir="13-agent-preset",
+    ),
+    scenario(
+        "14-proactive-delegation",
+        [
+            {
+                "prompt": (
+                    "Review this project's plugin runtime and test suite for correctness bugs or gaps. "
+                    "Report the highest-risk findings with file:line evidence. Do not modify files."
+                ),
+                "used_tools": ["subagent_run"],
+            }
+        ],
     ),
 ]
 
@@ -396,6 +439,12 @@ def check_phase(scenario: dict, phase: dict, run: dict) -> list[str]:
         if "[selfcheck]" not in stderr:
             failures.append("selfcheck did not run (extension not loaded)")
         return failures
+    for tool in phase.get("used_tools") or []:
+        if not any(
+            event.get("type") == "tool_execution_start" and event.get("toolName") == tool
+            for event in run["events"]
+        ):
+            failures.append(f"model never used {tool} for a prompt that did not mention subagents")
     for tool, needles in (phase.get("expect") or {}).items():
         text = run["texts"].get(tool, "")
         if not text:
@@ -404,6 +453,29 @@ def check_phase(scenario: dict, phase: dict, run: dict) -> list[str]:
         for needle in needles:
             if needle not in text:
                 failures.append(f"tool {tool} missing {needle!r}; got {text[:600]!r}")
+    for wanted in phase.get("notices") or []:
+        custom_type = wanted.get("customType", "subagent-settled")
+        matches = []
+        for index, event in enumerate(run["events"]):
+            if event.get("type") != "message_end":
+                continue
+            message = event.get("message") or {}
+            if message.get("role") != "custom" or message.get("customType") != custom_type:
+                continue
+            content = message.get("content", "")
+            if isinstance(content, list):
+                content = "".join(part.get("text", "") for part in content if part.get("type") == "text")
+            if wanted.get("contains", "") in content:
+                matches.append(index)
+        if not matches:
+            failures.append(f"no real {custom_type} notice containing {wanted.get('contains', '')!r}")
+        elif not any(
+            event.get("type") == "turn_end" and (event.get("message") or {}).get("role") == "assistant"
+            for event in run["events"][matches[0] + 1 :]
+        ):
+            # The notice may arrive while the first run is still active or after
+            # it settled. In both cases the parent model must produce a later turn.
+            failures.append(f"{custom_type} notice was not consumed by a later parent turn")
     for needle in phase.get("stream") or []:
         if needle not in run["raw"]:
             failures.append(f"stream missing {needle!r}")
@@ -421,7 +493,9 @@ def main(argv: list[str]) -> int:
         print(f"no scenario matches {argv}", file=sys.stderr)
         return 2
     RESULTS.mkdir(parents=True, exist_ok=True)
-    env_base = {**os.environ, **BASE_ENV}
+    # Match the TUI test's isolation: only auth and model metadata are copied, and
+    # every pi process writes into this temporary agent directory.
+    env_base = {**os.environ, **BASE_ENV, "PI_CODING_AGENT_DIR": str(prepare_agent_home())}
     results: list[tuple[str, bool, float, list[str]]] = []
     for scenario in selected:
         name = scenario["name"]

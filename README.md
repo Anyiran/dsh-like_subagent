@@ -12,10 +12,10 @@ GitHub is the primary install source; tags pin an exact revision.
 
 ```bash
 # Install for every session
-pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.1
+pi install git:github.com/Anyiran/dsh-like_subagent@v0.2.0
 
 # Load for one invocation only (do not combine with the installed package)
-pi -e git:github.com/Anyiran/dsh-like_subagent@v0.1.1
+pi -e git:github.com/Anyiran/dsh-like_subagent@v0.2.0
 ```
 
 The package manifest is the `pi.extensions` entry in `package.json`, which points
@@ -26,7 +26,7 @@ the git source or a local checkout.
 Uninstall / rollback:
 
 ```bash
-pi remove git:github.com/Anyiran/dsh-like_subagent@v0.1.1
+pi remove git:github.com/Anyiran/dsh-like_subagent@v0.2.0
 # or restore the pre-install settings backup
 cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ```

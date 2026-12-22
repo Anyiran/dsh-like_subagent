@@ -87,7 +87,7 @@ written by this suite (the TUI suite additionally fingerprints it).
 | `06-interrupt-then-resume` | interrupt ends the sleep run, list shows `inactive`, message resumes with `RESUMED` |
 | `07-depth-limit` | `PI_SUBAGENT_MAX_DEPTH=0` → `MAX_DEPTH_EXCEEDED` |
 | `08-name-validation` | malformed name → `INVALID_NAME`; duplicate → `NAME_TAKEN` |
-| `09-parent-delivery-notice` | explicit `wait:false, notify:"parent"` → a real `subagent-settled` custom message starts a new parent turn |
+| `09-parent-delivery-notice` | explicit `wait:false, notify:"parent"` → a real `subagent-settled` custom message is consumed by a later parent turn |
 | `10-cold-resume` | phase 1 spawns `keeper`; a new process resumes it and recalls `PLUM` |
 | `11-select-model` | `subagent_select_model` re-routes a live child to `deepseek-v4-pro` |
 | `12-tree-authority` | a nested child messaging `lead` gets `UNAUTHORIZED` |

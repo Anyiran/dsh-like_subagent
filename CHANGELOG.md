@@ -3,7 +3,10 @@
 All notable changes to `dsh-like_subagent` are documented here. Headings follow
 pi's changelog format so package updates surface under "Extension Updates".
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
+
+DSH-parity release: delegation is asynchronous and proactive by default, fork
+context is cut at the last completed turn, and control paths are tighter.
 
 ### Changed
 
@@ -62,8 +65,8 @@ pi's changelog format so package updates surface under "Extension Updates".
   agent dir and waits for startup to finish, so a helper download cannot be
   mistaken for a missing status widget.
 - Scenario `09-parent-delivery-notice` now requires a real `subagent-settled`
-  custom message that starts a new parent turn; the old raw-string assertion
-  could pass from the prompt or schema text alone.
+  custom message and a later parent turn that consumes it; the old raw-string
+  assertion could pass from the prompt or schema text alone.
 - Scenario `14-proactive-delegation` sends a neutral review prompt that never
   mentions subagents and requires the model to call `subagent_run` (15/15
   scenarios).

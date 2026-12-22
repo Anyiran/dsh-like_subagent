@@ -12,10 +12,10 @@
 
 ```bash
 # 安装（对所有会话生效）
-pi install git:github.com/Anyiran/dsh-like_subagent@v0.1.1
+pi install git:github.com/Anyiran/dsh-like_subagent@v0.2.0
 
 # 只在本次调用中加载（不要与已安装的包同时使用）
-pi -e git:github.com/Anyiran/dsh-like_subagent@v0.1.1
+pi -e git:github.com/Anyiran/dsh-like_subagent@v0.2.0
 ```
 
 包清单是 `package.json` 里的 `pi.extensions`，指向 `./index.ts`。`pi install`
@@ -25,7 +25,7 @@ pi -e git:github.com/Anyiran/dsh-like_subagent@v0.1.1
 卸载 / 回滚：
 
 ```bash
-pi remove git:github.com/Anyiran/dsh-like_subagent@v0.1.1
+pi remove git:github.com/Anyiran/dsh-like_subagent@v0.2.0
 # 或恢复安装前的设置备份
 cp ~/.pi/agent/settings.json.bak-pre-subagent ~/.pi/agent/settings.json
 ```
